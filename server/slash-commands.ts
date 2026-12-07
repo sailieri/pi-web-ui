@@ -488,6 +488,14 @@ export class SlashCommandsService {
 			case "copy":
 				return true;
 			default:
+				// Pi extension commands are registered on the active AgentSession.
+				// Dispatch them through the SDK session directly: calling the host
+				// prompt wrapper here would re-enter this slash service recursively.
+				const session = this.host.getSession?.();
+				if (session?.extensionRunner?.getCommand?.(name)) {
+					await session.prompt(args ? `/${name} ${args}` : `/${name}`);
+					return true;
+				}
 				if (this.host.execExtraCommand) {
 					const handled = await this.host.execExtraCommand(name, args);
 					if (handled) return true;
