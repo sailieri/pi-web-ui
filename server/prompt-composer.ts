@@ -63,6 +63,24 @@ export function overrideOf(overrides: Record<string, string> | undefined, token:
 	return v && v.trim() ? v : "";
 }
 
+export function mergePromptOverrides(
+	overrides: Record<string, string> | undefined,
+	appendFiles: readonly string[],
+	customSystemPrompt: string | undefined,
+	promptMode: "append" | "replace",
+): Record<string, string> {
+	const merged: Record<string, string> = { ...overrides };
+	const custom = customSystemPrompt?.trim() ?? "";
+	if (promptMode === "replace" && custom) merged.soul = custom;
+	// {{append}} is additive: keep APPEND_SYSTEM.md and append user text
+	// instead of letting an override replace the file-backed append section.
+	const parts = [appendFiles.join("\n\n"), merged.append, promptMode === "append" ? custom : ""].filter(
+		(part): part is string => typeof part === "string" && part.trim().length > 0,
+	);
+	if (parts.length > 0) merged.append = [...new Set(parts)].join("\n\n");
+	return merged;
+}
+
 export interface PromptComposerInputs {
 	cwd: string;
 	systemPromptFile?: string;

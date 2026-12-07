@@ -13,6 +13,7 @@ import {
 	estimatePromptTokens,
 	isLegacyPromptToken,
 	isReadonlyPromptSource,
+	mergePromptOverrides,
 	renderDefaultPrompt,
 	renderPromptTemplate,
 	resolveSectionTexts,
@@ -491,5 +492,24 @@ describe("splitExtensionWrap", () => {
 
 	it("splits on the first occurrence when the baseline repeats", () => {
 		expect(splitExtensionWrap("x", "axbxc")).toEqual({ pre: "a", core: "x", post: "bxc" });
+	});
+});
+
+describe("mergePromptOverrides", () => {
+	it("keeps file-backed append content and adds configured append text", () => {
+		expect(mergePromptOverrides({ append: "configured" }, ["from file"], "custom", "append")).toEqual({
+			append: "from file\n\nconfigured\n\ncustom",
+		});
+	});
+
+	it("replace mode replaces only the soul and still preserves append content", () => {
+		expect(mergePromptOverrides({ append: "configured" }, ["from file"], "custom", "replace")).toEqual({
+			soul: "custom",
+			append: "from file\n\nconfigured",
+		});
+	});
+
+	it("deduplicates identical append sections", () => {
+		expect(mergePromptOverrides({ append: "same" }, ["same"], "same", "append")).toEqual({ append: "same" });
 	});
 });

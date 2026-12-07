@@ -37,7 +37,18 @@ function writeRecord(loader: object | undefined, record: { system?: unknown; sou
 
 export function readPromptBase(loader: object | undefined): PromptBaseRecord {
 	if (!loader) return EMPTY;
-	return store.get(loader) ?? EMPTY;
+	const recorded = store.get(loader);
+	if (recorded) return recorded;
+	// The SDK loader remains the source of truth for file-based prompts.
+	// Newer hosts may not install prompt-base observers, so never silently
+	// replace SYSTEM.md / APPEND_SYSTEM.md with the built-in soul.
+	const source = loader as {
+		getSystemPrompt?: () => string | undefined;
+		getAppendSystemPrompt?: () => string[];
+	};
+	const system = source.getSystemPrompt?.() ?? "";
+	const append = source.getAppendSystemPrompt?.() ?? [];
+	return { system, soul: system, append: append.slice() };
 }
 
 export function recordPromptBaseLoader(loader: object | undefined, record: PromptBaseRecord): void {

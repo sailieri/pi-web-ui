@@ -35,6 +35,7 @@ import {
 import {
 	BUILTIN_SOUL,
 	buildToolsSchemaText,
+	mergePromptOverrides,
 	renderPromptTemplate,
 	resolveSectionTexts,
 	type PromptComposerInputs,
@@ -292,11 +293,17 @@ function computePromptSnapshot(
 		};
 
 		const texts = resolveSectionTexts(inputs);
+		const promptOverrides = mergePromptOverrides(
+			settings.promptOverrides,
+			inputs.appendFiles,
+			settings.customSystemPrompt,
+			settings.promptMode,
+		);
 		const rendered = target?.skipGlobalPrompt
 			? renderPromptTemplate("{{tools}}\n\n{{skills}}\n\n{{cwd}}", texts, undefined)
 			: renderMainCompose(inputs, {
 					promptTemplate: settings.promptTemplate,
-					promptOverrides: settings.promptOverrides,
+					promptOverrides,
 					promptDisabled: settings.promptDisabled ?? [],
 					preset,
 					disabledToolCount: effectiveDisabledAgentTools(settings).length,
