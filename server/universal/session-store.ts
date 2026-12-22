@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { writeJsonAtomic, writeJsonAtomicSync } from "../atomic-file.js";
@@ -56,6 +56,53 @@ export class UniversalSessionStore {
 			} catch {}
 		}
 		return list.sort((a, b) => b.updatedAt - a.updatedAt);
+	}
+
+	/** 懒加载用：磁盘上有没有会话（只数文件，不解析）。 */
+	hasConversations(cwd: string): boolean {
+		this.importLegacy(cwd);
+		const dir = this.cwdDir(cwd);
+		try {
+			return readdirSync(dir).some((f) => f.endsWith(".json"));
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * 懒加载用：按文件修改时间从新到旧逐份解析，在 `accept` 允许的候选中取 `updatedAt` 最新的一条。
+	 * 最多解析 `maxCandidates` 条合格候选（正常只读最近那几份文件）——不把项目里全部会话 JSON 都读一遍
+	 * （开局 / 切项目落座用）；按 mtime 取最近一批，再按 updatedAt 比大小，等价于「最近活跃且可用」。
+	 */
+	findLatestConversation(
+		cwd: string,
+		accept?: (conv: UniversalConversation) => boolean,
+		maxCandidates = 10,
+	): UniversalConversation | null {
+		this.importLegacy(cwd);
+		const dir = this.cwdDir(cwd);
+		if (!existsSync(dir)) return null;
+		const files: Array<{ name: string; mtime: number }> = [];
+		for (const name of readdirSync(dir)) {
+			if (!name.endsWith(".json")) continue;
+			try {
+				files.push({ name, mtime: statSync(join(dir, name)).mtimeMs });
+			} catch {}
+		}
+		files.sort((a, b) => b.mtime - a.mtime);
+		let best: UniversalConversation | null = null;
+		let considered = 0;
+		for (const { name } of files) {
+			try {
+				const data = JSON.parse(readFileSync(join(dir, name), "utf-8")) as UniversalConversation;
+				if (!data || data.engine !== this.engine || !data.id || !Array.isArray(data.messages)) continue;
+				if (accept && !accept(data)) continue;
+				if (!best || data.updatedAt > best.updatedAt) best = data;
+				considered++;
+				if (considered >= maxCandidates) break;
+			} catch {}
+		}
+		return best;
 	}
 
 	loadConversation(cwd: string, convId: string): UniversalConversation | null {

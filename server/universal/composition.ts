@@ -77,7 +77,6 @@ import { createSubagentNotices, type SubagentNotices } from "../subagent-notices
 import { THINKING_LEVELS, clampThinkingLevelToSupported } from "../../shared/thinking-levels.js";
 
 import type { DriverFactory } from "./universal-service.js";
-import { pickInitialUniversalConversation } from "./workspace-ops.js";
 import { type ServerLang } from "../i18n.js";
 
 /** UniversalSession 的公开构造入参（原构造器内联类型，逐字搬移）。 */
@@ -158,6 +157,8 @@ export interface UniversalSessionCompositionHost {
 	pushQuestionQueue(): void;
 	flushSnapshot(forceFull?: boolean): void;
 	noteConversation(conversationId: string, text: string): Promise<void>;
+	/** 懒加载：内存里没有就从会话存储读回来（不驻留在内存表）。 */
+	lookupConversation(id: string): UniversalConversation | undefined;
 	markSubagentNotified(runId: string): void;
 	markSubagentNotifyFailed(runId: string, reason: string): void;
 	createEmptyConversation(title: string, ephemeral?: boolean): UniversalConversation;
@@ -281,7 +282,7 @@ export function composeUniversalSession(
 		markNotifyFailed: (runId, reason) => host.markSubagentNotifyFailed(runId, reason),
 		// 会话字段就是本引擎的持久半边：已通知 / 已按终态失败留痕的 run 不再通告。
 		isNoticeSettled: (runId) => {
-			const conv = host.conversations.get(runId);
+			const conv = host.conversations.get(runId) ?? host.lookupConversation(runId);
 			return Boolean(conv?.subagentNotifyAt || conv?.subagentNotifyError);
 		},
 		warn: (text, textEn) => host.emitNotice("warning", text, textEn),
@@ -311,7 +312,7 @@ export function composeUniversalSession(
 		// 位置参数在这里一次落成具名规格（`subagentSpawnSpecOf` 是唯一解包点），判定与副作用全在 `spawnHostSubagent`。
 		spawnSubagent: async (...args) => (await host.spawnHostSubagent(subagentSpawnSpecOf(...args))).convId,
 		getSubagent: (convId: string) => {
-			const conv = host.conversations.get(convId);
+			const conv = host.conversations.get(convId) ?? host.lookupConversation(convId);
 			if (!conv || !conv.isSubagent) return undefined;
 			return host.subagentToSnapshot(conv);
 		},
@@ -357,6 +358,7 @@ export function composeUniversalSession(
 	// 子代理运行态（单源在 `subagent-runtime.ts`）：组合根只负责把它接到会话运行态上。
 	const subagentRuntime = createSubagentRuntime({
 		conversations: host.conversations,
+		lookupConversation: (id) => host.lookupConversation(id),
 		conversationDrivers: host.conversationDrivers,
 		subagentTemplates,
 		sandboxes,
@@ -615,28 +617,19 @@ export function composeUniversalSession(
  * 服务装好之后的初始化：恢复/新建对话、记住工作区、探测引擎可用性。
  */
 export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: UniversalSessionCompositionHost): void {
-	const existing = host.store.listConversations(host.cwd);
-	if (existing.length > 0) {
-		for (const conv of existing) {
-			host.conversations.set(conv.id, conv);
-		}
-		// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
-		// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
-		// 「另一处」行里能看到被占的那条，需要时再接手。
-		const free = pickInitialUniversalConversation(existing, opts.isHeldElsewhere);
-		if (free) {
-			host.conversationDrivers.set(free.id, host.driver);
-			host.activateConversation(free);
-		} else {
-			const initialConv = host.createEmptyConversation("新对话");
-			host.conversationDrivers.set(initialConv.id, host.driver);
-			host.activateConversation(initialConv);
-		}
-	} else {
-		const initialConv = host.createEmptyConversation("新对话");
-		host.conversationDrivers.set(initialConv.id, host.driver);
-		host.activateConversation(initialConv);
-	}
+	// 懒加载：只用 `findLatestConversation` 找开局要落座的那一条（不全量解析/不把项目里所有会话塞进内存）；
+	// 其余用到时由 `resolveConversationAcrossProjects` / `switchUniversalConversation` 按需从 store 读回来
+	// （与 pi 引擎「点开才读转录」同口径）。
+	// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
+	// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
+	// 「另一处」行里能看到被占的那条，需要时再接手。
+	const free = host.store.findLatestConversation(
+		host.cwd,
+		(conv) => !conv.isSubagent && !opts.isHeldElsewhere?.(conv.id),
+	);
+	const initialConv = free ?? host.createEmptyConversation("新对话");
+	host.conversationDrivers.set(initialConv.id, host.driver);
+	host.activateConversation(initialConv);
 
 	if (typeof host.stateStore?.remember === "function" && host.cwd) {
 		host.stateStore.remember(host.clientId, host.cwd, { promote: false, clearTombstone: false });

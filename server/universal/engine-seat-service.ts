@@ -214,12 +214,15 @@ export abstract class EngineSeatService implements EngineService {
 		return peers;
 	}
 
-	/** 调度 / 宿主要用的对话定位：本引擎内存里没有就返回 `undefined`（不加载、不凭空创建席位）。 */
+	/** 调度 / 宿主要用的对话定位：先找内存里持有的席位，找不到再从会话存储里按 id 找（懒加载）。 */
 	getConversation(id: string): { cwd?: string } | undefined {
 		for (const session of this.sessions.values()) {
 			const conv = session.heldConversations().find((c) => c.id === id);
 			if (conv) return { cwd: conv.cwd ?? this.cwd };
 		}
+		// 不在内存 ≠ 不存在：懒加载后项目里大部分会话只躺在盘上，调度任务靠这里拿回原对话的 cwd。
+		const stored = this.store.findConversationById(id);
+		if (stored) return { cwd: stored.cwd ?? stored.conv.cwd ?? this.cwd };
 		return undefined;
 	}
 
@@ -336,8 +339,8 @@ export abstract class EngineSeatService implements EngineService {
 	/**
 	 * 定时任务把报告投回「当时那条对话」（与 pi 的 `wakeConversation` 同语义：只说「已受理」；
 	 * 等整轮的 `noteConversation` 留给子代理完成通知）。
-	 * 只认本引擎**当前持有**的对话：不在内存里就返回 `undefined` 让上层如实转无头执行——
-	 * 通用引擎没有按转录重建驱动通道的能力，不能假装能唤醒（#1112）。
+	 * 会话默认懒加载（不在内存）：有 `cwd` 时按 cwd 从 store 把那条取回并落座再唤醒；
+	 * 存储里也找不到才返回 `undefined` 让上层如实转无头执行。
 	 *
 	 * 身份边界：通用引擎的持久地址就是 `conv.id`（快照里 `sessionFile === conv.id`），
 	 * 所以传了 `sessionFile` 就必须跟它一致；同一 id 在多个席位里都出现时拒绝（不猜）。
@@ -388,7 +391,7 @@ export abstract class EngineSeatService implements EngineService {
 			}
 		}
 		// 没有席位持有不算「对话不存在」：通用引擎的会话存在 store 里，按 cwd 载入就能续上
-		//（`UniversalSession` 构造 / `setCwd` 会 listConversations，驱动侧再 `resumeSession`）。
+		//（懒加载后内存里只会有当前打开的那几条，这里先把它从 store 取回来再唤醒）。
 		// 这样「任务自己的对话」在引擎重启后仍然「有就用」，而不是每次新建一条。
 		const cwd = String(opts?.cwd ?? "").trim();
 		if (cwd) {
@@ -398,9 +401,14 @@ export abstract class EngineSeatService implements EngineService {
 				const cs = await this.attach(clientId, () => {});
 				if (cs.cwd !== cwd) await cs.setCwd(cwd);
 				const session = this.sessions.get(clientId);
-				if (session?.heldConversations().some((c) => c.id === conversationId)) {
-					await session.wakeConversation(conversationId, text);
-					return { ok: true, conversationId };
+				if (session) {
+					const inMemory = session.hasConversation(conversationId);
+					if (inMemory || this.store.loadConversation(cwd, conversationId)) {
+						// 在盘上但不在内存：按需取回并落座（与用户点历史行同一条路）。
+						if (!inMemory) await session.adoptHeldConversation(conversationId);
+						await session.wakeConversation(conversationId, text);
+						return { ok: true, conversationId };
+					}
 				}
 			} catch (error) {
 				return { ok: false, error: error instanceof Error ? error.message : String(error) };

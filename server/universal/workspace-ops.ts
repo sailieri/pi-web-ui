@@ -78,30 +78,20 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 		}
 		host.getDriver().setCwd(path);
 
-		const existing = host.store.listConversations(path);
-		if (existing.length > 0) {
-			for (const conv of existing) {
-				if (!conv.cwd) conv.cwd = path;
-				if (!host.conversations.has(conv.id)) {
-					host.conversations.set(conv.id, conv);
-				}
-			}
-			const free = pickInitialUniversalConversation(existing, host.isHeldElsewhere);
-			if (free) {
-				host.activateConversation(host.conversations.get(free.id) ?? free);
-			} else {
-				host.activateConversation(host.createEmptyConversation("新对话"));
-			}
-		} else {
+		// 懒加载：切项目只按需读回落座的那条（`findLatestConversation` 不全量解析/不把全部会话塞进内存）。
+		let free = host.store.findLatestConversation(path, (conv) => !conv.isSubagent && !host.isHeldElsewhere?.(conv.id));
+		if (!free && !host.store.hasConversations(path)) {
+			// 盘上还没有这个项目的会话：沿用内存里已有的同项目对话（新建未落盘的那类）。
 			const inMemForCwd = Array.from(host.conversations.values()).filter(
 				(c) => normalizePathKey(c.cwd ?? path) === normalizePathKey(path),
 			);
-			const freeMem = pickInitialUniversalConversation(inMemForCwd, host.isHeldElsewhere);
-			if (freeMem) {
-				host.activateConversation(freeMem);
-			} else {
-				host.activateConversation(host.createEmptyConversation("新对话"));
-			}
+			free = pickInitialUniversalConversation(inMemForCwd, host.isHeldElsewhere) ?? null;
+		}
+		if (free) {
+			if (!free.cwd) free.cwd = path;
+			host.activateConversation(host.conversations.get(free.id) ?? free);
+		} else {
+			host.activateConversation(host.createEmptyConversation("新对话"));
 		}
 
 		await host.refreshSessions();

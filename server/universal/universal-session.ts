@@ -533,6 +533,7 @@ export class UniversalSession implements DispatchSession {
 			pushQuestionQueue: () => session.pushQuestionQueue(),
 			flushSnapshot: (forceFull) => session.flushSnapshot(forceFull),
 			noteConversation: (id, text) => session.noteConversation(id, text),
+			lookupConversation: (id) => session.findConversationLazy(id),
 			markSubagentNotified: (runId) => session.subagentRuntime.markNotified(runId),
 			markSubagentNotifyFailed: (runId, reason) => session.subagentRuntime.markNotifyFailed(runId, reason),
 			createEmptyConversation: (title, ephemeral) => session.createEmptyConversation(title, ephemeral),
@@ -1381,6 +1382,11 @@ export class UniversalSession implements DispatchSession {
 		return {};
 	}
 
+	/** 懒加载：内存里没有就从会话存储读回来（不落回内存表，只给本次调用用）。 */
+	private findConversationLazy(id: string): UniversalConversation | undefined {
+		return this.resolveConversationAcrossProjects(id).conv;
+	}
+
 	hasConversation(id: string): boolean {
 		return this.conversations.has(id);
 	}
@@ -1394,7 +1400,9 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async setPlanMode(enabled: boolean, conversationId?: string): Promise<void> {
-		const conv = this.conversations.get(conversationId ?? this.activeConvId);
+		const id = conversationId ?? this.activeConvId;
+		const conv =
+			this.conversations.get(id) ?? (conversationId ? this.resolveConversationAcrossProjects(id).conv : undefined);
 		if (!conv || conv.planMode === enabled) return;
 		conv.planMode = enabled;
 		conv.updatedAt = Date.now();
@@ -1482,7 +1490,9 @@ export class UniversalSession implements DispatchSession {
 		);
 	}
 	async setDelegateMode(enabled: boolean, conversationId?: string): Promise<void> {
-		const conv = this.conversations.get(conversationId ?? this.activeConvId);
+		const id = conversationId ?? this.activeConvId;
+		const conv =
+			this.conversations.get(id) ?? (conversationId ? this.resolveConversationAcrossProjects(id).conv : undefined);
 		if (!conv || conv.delegateMode === enabled) return;
 		conv.delegateMode = enabled;
 		conv.updatedAt = Date.now();
@@ -1983,7 +1993,7 @@ export class UniversalSession implements DispatchSession {
 			getClaimStore: () => this.claimStore,
 			getSubagentHost: () => this.subagentHost,
 			getPluginToolsProvider: () => this.pluginToolsProvider,
-			getConversation: (id) => this.conversations.get(id),
+			getConversation: (id) => this.findConversationLazy(id),
 			nativeAskUser: () => Boolean(this.driver.capabilities.nativeAskUser),
 			askUserForConversation: (convId) => this.askUserForConversation(convId),
 			pageCall: (req, signal, convId) => this.pageCall(req, signal, convId),
@@ -2067,7 +2077,7 @@ export class UniversalSession implements DispatchSession {
 			terminalTools: () => this.getTerminalTools(),
 			activeConversation: () => this.activeConv,
 			activeConversationId: () => this.activeConvId,
-			conversation: (id) => this.conversations.get(id),
+			conversation: (id) => this.findConversationLazy(id),
 			send: (message) => this.send(message),
 		};
 	}

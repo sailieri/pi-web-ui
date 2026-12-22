@@ -27,6 +27,8 @@ import { applyToolCallArgs, closeOrphanToolCalls, makeToolCallBlock } from "./tu
  */
 export interface SubagentRuntimeHost {
 	readonly conversations: Map<string, UniversalConversation>;
+	/** 懒加载：内存里没有就从会话存储读回来（不驻留内存表）。 */
+	lookupConversation?(id: string): UniversalConversation | undefined;
 	readonly conversationDrivers: Map<string, BaseAgentDriver>;
 	readonly subagentTemplates: SubagentTemplatesStore;
 	readonly sandboxes: SandboxManager;
@@ -126,6 +128,9 @@ function guardSink(sink: AgentEventSink, isCurrent: () => boolean, isReachable: 
 }
 
 export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntime {
+	// 懒加载：历史会话默认只躺在盘上，用到某条子代理会话时再按 id 读回来（与 pi 引擎同口径）。
+	const convOf = (id: string): UniversalConversation | undefined =>
+		host.conversations.get(id) ?? host.lookupConversation?.(id);
 	const drivers = new Map<string, BaseAgentDriver>();
 	let handoffs: SubagentHandoffRecord[] = [];
 	const waitListeners = new Set<() => void>();
@@ -179,7 +184,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		while (cur?.subagentParentId) {
 			if (seen.has(cur.id)) return undefined;
 			seen.add(cur.id);
-			cur = host.conversations.get(cur.subagentParentId);
+			cur = convOf(cur.subagentParentId);
 		}
 		if (!cur || cur.isSubagent) return undefined;
 		return host.conversationDrivers.get(cur.id) ?? (cur.id === host.activeConvId ? host.driver : undefined);
@@ -401,7 +406,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		cwd: string,
 		resumed = false,
 	): Promise<void> {
-		const conv = host.conversations.get(convId);
+		const conv = convOf(convId);
 		if (!conv) return;
 		const generation = host.projectGeneration;
 		const isCurrent = () =>
@@ -557,7 +562,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 	}
 
 	async function stopSubagent(convId: string, failure?: string): Promise<void> {
-		const conv = host.conversations.get(convId);
+		const conv = convOf(convId);
 		if (!conv) return;
 
 		// Native (ACP) children have no host-side driver: only the engine can cancel them,
@@ -636,7 +641,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			const snapshots: SubagentSnapshot[] = [];
 			let allDone = true;
 			for (const id of targetIds) {
-				const conv = host.conversations.get(id);
+				const conv = convOf(id);
 				if (!conv) continue;
 				const snap = toSnapshot(conv);
 				snapshots.push(snap);
@@ -713,7 +718,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 	}
 
 	async function continueSubagent(convId: string, message: string): Promise<{ convId: string; resumed: boolean }> {
-		const conv = host.conversations.get(convId);
+		const conv = convOf(convId);
 		if (!conv || !conv.isSubagent) {
 			throw new Error(`Subagent ${convId} not found`);
 		}
@@ -788,7 +793,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			host.emitNotice("error", "缺少要脱离的会话 ID", "Missing conversation id to detach");
 			return;
 		}
-		let conv = host.conversations.get(id);
+		let conv = convOf(id);
 		let oldCwd = conv?.cwd ?? host.cwd;
 		if (!conv) {
 			try {
@@ -861,7 +866,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			return spawnHostSubagent(subagentSpawnSpecOf(...args));
 		},
 		async getSubagentResult(convId: string): Promise<SubagentSnapshot> {
-			const conv = host.conversations.get(convId);
+			const conv = convOf(convId);
 			if (!conv || !conv.isSubagent) {
 				throw new Error(`Subagent ${convId} not found`);
 			}
@@ -880,7 +885,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			return snaps;
 		},
 		async steerSubagent(convId: string, message: string): Promise<void> {
-			const conv = host.conversations.get(convId);
+			const conv = convOf(convId);
 			if (!conv || !conv.isSubagent) {
 				throw new Error(`Subagent ${convId} not found`);
 			}
@@ -901,8 +906,8 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		continueSubagent,
 		detachSubagent,
 		async handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void> {
-			const fromConv = host.conversations.get(fromRunId);
-			const toConv = host.conversations.get(toRunId);
+			const fromConv = convOf(fromRunId);
+			const toConv = convOf(toRunId);
 			if (!toConv) {
 				throw new Error(`Target subagent ${toRunId} not found`);
 			}
@@ -936,14 +941,14 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		notifySubagentWaitListeners: notifyWaitListeners,
 		toSnapshot,
 		markNotified(runId: string): void {
-			const conv = host.conversations.get(runId);
+			const conv = convOf(runId);
 			if (!conv || conv.subagentNotifyAt) return;
 			conv.subagentNotifyAt = Date.now();
 			conv.subagentNotifyError = undefined;
 			if (!conv.isEphemeral) host.store.queueWrite(conv.cwd ?? host.cwd, conv);
 		},
 		markNotifyFailed(runId: string, reason: string): void {
-			const conv = host.conversations.get(runId);
+			const conv = convOf(runId);
 			if (!conv) return;
 			conv.subagentNotifyError = reason;
 			if (!conv.isEphemeral) host.store.queueWrite(conv.cwd ?? host.cwd, conv);
