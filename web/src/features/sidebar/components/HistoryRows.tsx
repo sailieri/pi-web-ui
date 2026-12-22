@@ -44,7 +44,6 @@ export interface HistorySessionRowProps {
 		onConfirm: () => void,
 		icon?: ReactNode,
 		requiresConfirmation?: boolean,
-		extraClass?: string,
 	) => ReactNode;
 	renderInlineEntries: (entries: UiSlotEntry[] | undefined, cls: string) => ReactNode;
 	historyRowEntries: UiSlotEntry[];
@@ -291,31 +290,25 @@ export function HistorySessionRow({
 					<FiEdit2 />
 				</button>
 			)}
-			{/* 其它引擎（通用席位）的会话载入内存后没有运行行通道：给一个「关闭」把内存里的会话放掉（不删盘）。 */}
-			{Boolean(s.loaded) &&
-				s.engine &&
-				s.engine !== "pi" &&
-				!(isStreaming || rowFacts.completionPending) &&
-				delButton(
-					`close:${s.path}`,
-					t("dismissConversation"),
-					t("dismissConversationConfirm"),
-					() => {
-						panelSend({ type: "dismiss_conversation", id: s.path });
-					},
-					<FiX />,
-					true,
-					"lp-close",
-				)}
-			{/* 删除只在「真的没人在跑」时给：`completionPending`（排队/收尾）也算在跑。 */}
+			{/* 其它引擎（通用席位）的会话载入内存时，最右按钮是「关闭」（放掉内存不删盘），关掉后变回删除。 */}
 			{!(isStreaming || rowFacts.completionPending) &&
-				delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
-					panelSend({
-						type: "delete_session",
-						path: s.path,
-						...(s.engine ? { engine: s.engine } : {}),
-					});
-				})}
+				(Boolean(s.loaded) && s.engine && s.engine !== "pi"
+					? delButton(
+							`close:${s.path}`,
+							t("dismissConversation"),
+							t("dismissConversationConfirm"),
+							() => {
+								panelSend({ type: "dismiss_conversation", id: s.path });
+							},
+							<FiX />,
+						)
+					: delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
+							panelSend({
+								type: "delete_session",
+								path: s.path,
+								...(s.engine ? { engine: s.engine } : {}),
+							});
+						}))}
 			{renderInlineEntries(historyRowEntries, "lp-slot-sessions")}
 		</div>
 	);
