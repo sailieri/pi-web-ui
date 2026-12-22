@@ -44,6 +44,7 @@ export interface HistorySessionRowProps {
 		onConfirm: () => void,
 		icon?: ReactNode,
 		requiresConfirmation?: boolean,
+		extraClass?: string,
 	) => ReactNode;
 	renderInlineEntries: (entries: UiSlotEntry[] | undefined, cls: string) => ReactNode;
 	historyRowEntries: UiSlotEntry[];
@@ -303,6 +304,8 @@ export function HistorySessionRow({
 						panelSend({ type: "dismiss_conversation", id: s.path });
 					},
 					<FiX />,
+					true,
+					"lp-close",
 				)}
 			{/* 删除只在「真的没人在跑」时给：`completionPending`（排队/收尾）也算在跑。 */}
 			{!(isStreaming || rowFacts.completionPending) &&

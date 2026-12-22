@@ -216,12 +216,13 @@ export function useProjectActions({
 		onConfirm: () => void,
 		icon?: ReactNode,
 		requiresConfirmation = true,
+		extraClass = "",
 	) => {
 		const armed = confirmDel === key;
 		return (
 			<button
 				type="button"
-				className={`lp-del ${armed ? "confirm" : ""}`}
+				className={`lp-del ${extraClass} ${armed ? "confirm" : ""}`}
 				title={armed ? confirmHint : hint}
 				onClick={(e) => {
 					e.stopPropagation();
