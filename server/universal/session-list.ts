@@ -94,9 +94,18 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 	// 否则客户端无法把「运行中对话」和「历史会话」认成同一条，左栏会重复一遍。
 	// rowKind：只有真的已进 `sendSessionList` 历史行的会话才标 `hasHistoryRow: true`，
 	// 新建空白对话还没有历史行，由 `conversationRowKind` 判为 `open` 在左栏自占一行。
-	const subagentParentIds = new Set(listed.map((c) => c.subagentParentId).filter((id): id is string => Boolean(id)));
 	const questionsByConversation = new Map(host.questions().map((question) => [question.conversationId, question]));
 	const editedAtById = new Map(listed.map((c) => [c.id, lastUserMessageAt(c.messages)]));
+	// 已发出去的历史行（分页记账）：只有进了这一页的会话才交给历史行代表。
+	const sentIds = host.sentHistory().sentFor(normalizePathKey(host.cwd()));
+	// 还在打开区的子代理：一次性（不落盘）/ 历史行还没发到它（与 rowKind 的判据同源）。
+	// 落盘且已有历史行的通用子代理不再强制占打开行（否则关闭 = 从内存移除后被 isSubagent 永远钉回打开区）。
+	const isOpenChild = (c: UniversalConversation): boolean =>
+		Boolean(c.isSubagent) && (Boolean(c.isEphemeral) || !sentIds.has(c.id));
+	// 父对话只为「还在打开区」的子代理保留打开行（已关闭的子代理走历史行，靠历史行上的父子边挂回父行）。
+	const openChildParentIds = new Set(
+		listed.filter((c) => isOpenChild(c) && c.subagentParentId).map((c) => c.subagentParentId as string),
+	);
 	const convs: ConversationSummary[] = listed.map((c) => ({
 		id: c.id,
 		title: c.title,
@@ -120,15 +129,17 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 		...(editedAtById.get(c.id) ? { editedAt: editedAtById.get(c.id) } : {}),
 		rowKind: conversationRowKind({
 			isStreaming: host.isStreaming(c),
-			isSubagent: c.isSubagent,
+			// 行归属的 `isSubagent` 只指「一次性子代理（不落盘）」：落盘的通用子代理是持久子会话，
+			// 有转录就该由历史行代表（rowKind 交给 `hasHistoryRow` / `isEphemeral` 判）。
+			isSubagent: Boolean(c.isSubagent && c.isEphemeral),
 			parentId: c.subagentParentId,
 			pinned: c.pinned,
-			isEphemeral: c.isEphemeral,
+			isEphemeral: Boolean(c.isEphemeral),
 			hasQuestion: questionsByConversation.has(c.id),
 			// 「已发出去的」而不是「该发的」：`hasHistoryRow` 的判据不看 `limit`，拿它收口会让
 			// 超出当前页的对话在左栏两行都不出（历史行被截断、运行行又被判为 history）。
-			hasHistoryRow: host.sentHistory().sentFor(normalizePathKey(host.cwd())).has(c.id),
-			forceOpen: subagentParentIds.has(c.id),
+			hasHistoryRow: sentIds.has(c.id),
+			forceOpen: openChildParentIds.has(c.id),
 		}),
 		...(c.isEphemeral ? { isEphemeral: true as const } : {}),
 		...(c.subagentParentId ? { parentId: c.subagentParentId } : {}),
@@ -205,6 +216,7 @@ function historyRowsFor(host: SessionListHost, targetCwd: string, allList: Unive
 				firstMessage: firstMsg,
 				messageCount: c.messages.length,
 				displayName: resolveUniversalSessionDisplayName(host, c, firstMsg),
+				...(c.isSubagent && c.subagentParentId ? { subagentParentId: c.subagentParentId } : {}),
 			};
 		});
 	return historyRowsPage(sources, targetCwd, setUniversalSessionListLimit(host, targetCwd));

@@ -279,6 +279,22 @@ function ownsOpenRow(source: ProjectRowSource, c: RowConv): boolean {
 	);
 }
 
+/** 子代理身份归一化键：同一条子会话在登记表（uuid）、转录路径（uuid）和运行行（subconv-…）里叫法不同，统一成一个键做并集去重。 */
+function identityOfSubagentChild(
+	s: { id?: string; sessionId?: string; sessionFile?: string; path?: string } | undefined,
+): string | undefined {
+	if (!s) return undefined;
+	const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	for (const v of [s.sessionId, s.id]) {
+		if (typeof v === "string" && uuidRe.test(v)) return `u:${v.toLowerCase()}`;
+	}
+	const p = typeof s.path === "string" ? s.path : typeof s.sessionFile === "string" ? s.sessionFile : "";
+	const m = p.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i);
+	if (m?.[1]) return `u:${m[1].toLowerCase()}`;
+	const any = (typeof s.sessionId === "string" && s.sessionId) || (typeof s.id === "string" && s.id) || "";
+	return any ? `i:${any}` : undefined;
+}
+
 /** 路径 / id 归一化键：家谱匹配同时认大小写不敏感的路径与两种 id 叫法。 */
 function subagentKeyPath(value: unknown): string {
 	return typeof value === "string" ? value.toLowerCase().replace(/\\/g, "/").trim() : "";
@@ -357,28 +373,39 @@ export function attachHistorySubagentCounts(
 			if (collapsedSubagents?.has?.(c.id)) row.isCollapsed = true;
 		}
 	}
-	const convKid = new Map<string, number>();
+	const convKid = new Map<string, Set<string>>();
 	for (const row of rows) {
 		const c = row?.c;
 		if (!c || !c.parentId || (row.depth || 0) > 0) continue;
-		convKid.set(c.parentId, (convKid.get(c.parentId) || 0) + 1);
+		const set = convKid.get(c.parentId) ?? new Set<string>();
+		set.add(identityOfSubagentChild(c) ?? `row:${c.parentId}:${set.size}`);
+		convKid.set(c.parentId, set);
 	}
 	for (const session of sessions) {
 		if (!session) continue;
 		const seen = collectDescendants(sessionLinkKeysOf(session));
-		let ck = convKid.get(session.sessionId || "") || convKid.get((session as SessionLookupShape).id || "") || 0;
-		if (!ck) {
+		let convSet = convKid.get(session.sessionId || "") ?? convKid.get((session as SessionLookupShape).id || "");
+		if (!convSet) {
 			for (const k of sessionLinkKeysOf(session)) {
 				if (!k.startsWith("id:")) continue;
 				const v = convKid.get(k.slice(3));
 				if (v) {
-					ck = v;
+					convSet = v;
 					break;
 				}
 			}
 		}
-		if (seen.size > 0 || (session.subagentChildCount || 0) > 0 || ck > 0) {
-			session.subagentTotalCount = Math.max(seen.size, session.subagentChildCount || 0) + ck;
+		// 并集：家谱能挂上的子会话（seen）∪ 登记表里的子会话 id ∪ 运行行里的跨引擎子对话（convSet）。
+		// 只取 max 会漏「两个来源各有一条对方没有的记录」（综述会话：登记 26 条里 1 条文件已丢，
+		// 家谱里多 1 条跨引擎子对话 → max=26，并集=27）。
+		const union = new Set<string>();
+		for (const j of seen) union.add(identityOfSubagentChild(sessions[j]) ?? `seen:${j}`);
+		for (const id of session.subagentChildIds ?? []) {
+			if (typeof id === "string" && id) union.add(`u:${id.toLowerCase()}`);
+		}
+		for (const k of convSet ?? []) union.add(k);
+		if (seen.size > 0 || (session.subagentChildCount || 0) > 0 || (convSet?.size || 0) > 0) {
+			session.subagentTotalCount = Math.max(union.size, session.subagentChildCount || 0);
 		}
 	}
 	return sessions;
@@ -569,26 +596,31 @@ export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 	return { openRowConvs, pRunningRows, idleSessions };
 }
 
-/** 行 → 块：子代理行跟着父块（深度 > 0 且上一块是对话块），随后按时间单源排序并取稳定 key。 */
+/**
+ * 行 → 块：子代理行跟着父块（深度 > 0 且上一块是对话块），随后按时间单源排序并取稳定 key。
+ *
+ * 两族分排：**打开行（conversation 块）永远排在历史行（session 块）上面** —— 两族各自按
+ * `conversationOrder` 排序后再首尾相接。以前两族混在一次排序里，关闭一条对话（变回历史行）
+ * 它就按时间插在打开行中间，看起来像「没挪下去」。
+ */
 export function buildProjectBlocks(
 	rows: ConvRowItem[],
 	idleSessions: SessionSummary[],
 	orderScope: string,
 	collapsedSubagents?: Set<string>,
 ): ProjectTreeBlock[] {
-	const drafts: ProjectBlockDraft[] = [];
+	const convDrafts: ProjectBlockDraft[] = [];
 	for (const row of rows) {
-		const previous = drafts.at(-1);
+		const previous = convDrafts.at(-1);
 		if (row.depth > 0 && previous?.kind === "conversation") previous.rows.push(row);
-		else drafts.push({ kind: "conversation", target: row.c, rows: [row] });
+		else convDrafts.push({ kind: "conversation", target: row.c, rows: [row] });
 	}
-	for (const session of idleSessions) drafts.push({ kind: "session", target: session });
-	return nestSubagentBlocks(
+	const sessionDrafts: ProjectBlockDraft[] = idleSessions.map((session) => ({ kind: "session", target: session }));
+	const sortDrafts = (drafts: ProjectBlockDraft[]) =>
 		conversationOrder
 			.sort(orderScope, drafts, (block) => block.target, false)
-			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) })),
-		collapsedSubagents,
-	);
+			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) }));
+	return nestSubagentBlocks([...sortDrafts(convDrafts), ...sortDrafts(sessionDrafts)], collapsedSubagents);
 }
 
 /** 项目头部的两个计数：真的在跑的有几条、未读有几条（未读与「在跑」互斥）。 */

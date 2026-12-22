@@ -362,6 +362,20 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		snapshots,
 		now: options.now,
 		spawn: spawnChild,
+		// 对话的两种身份互认：进程内 id（c-N / sa-x / session uuid）↔ 它的 session uuid。
+		aliasesOf: (id) => {
+			if (typeof id !== "string" || !id) return [];
+			const out: string[] = [];
+			const self = runtime.registry.get(id);
+			if (self) {
+				const sid = sessionIdFromSessionFile(self.meta?.sessionFile);
+				if (sid && sid !== id) out.push(sid);
+			}
+			for (const c of runtime.registry.list()) {
+				if (c.id !== id && sessionIdFromSessionFile(c.meta?.sessionFile) === id) out.push(c.id);
+			}
+			return out;
+		},
 		stop: async (id) => {
 			if (external.handles(id)) return external.stop(id);
 			endSubagent(id, { state: "stopped" });

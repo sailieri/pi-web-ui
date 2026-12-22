@@ -23,6 +23,7 @@ migrateLegacyEnv();
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 import { sleep } from "./async-utils.js";
 import { createPendingCheckpointStore } from "./pending-checkpoint-store.js";
+import { initAttachmentStore } from "./attachment-store.js";
 import { UnifiedSessionIndex } from "./unified-sessions.js";
 import { bootstrapUnifiedSessionIndex } from "./unified-sessions-bootstrap.js";
 import "./patch-remote-catalog.js";
@@ -165,6 +166,9 @@ try {
 } catch (err) {
 	console.warn(`[data] 无法创建数据目录 ${DATA_DIR}: ${(err as Error).message}`);
 }
+// 附件库必须在任何上传 / 读取路由之前初始化：重构拆分 index.ts 时漏了旧版的这行调用，
+// 表现是粘贴图片 POST /api/attachment 400「AttachmentStore has not been initialized」。
+initAttachmentStore(DATA_DIR);
 const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
 const pendingCheckpointStore = createPendingCheckpointStore();
 /**

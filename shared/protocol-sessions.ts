@@ -28,6 +28,8 @@ export interface SessionSummary {
 	subagentDepth?: number;
 	/** 父会话自己的子代理登记数（`keel/subagent-child`）。 */
 	subagentChildCount?: number;
+	/** 登记表里的子会话 id 列表（含文件已丢失的登记记录）：侧栏拿它和血缘图求并集计数。 */
+	subagentChildIds?: string[];
 }
 
 export interface MessageAnchor {

@@ -1,4 +1,5 @@
 import type { ClockPort, TransportPort } from "../contracts/ports.js";
+import { sessionIdFromSessionFile } from "../subagent-link.js";
 import { isUnattendedClientId } from "../client-id-utils.js";
 import type { ModelAdminPort } from "../contracts/model-admin.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
@@ -425,7 +426,14 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 					} catch {}
 					cache = { at: now, set };
 				}
-				return cache.set.has(id);
+				if (cache.set.has(id)) return true;
+				// 跨引擎子会话存的是父的 session uuid；本进程里对话 id 可能还是临时号 c-N：认两种。
+				try {
+					const file = runtime?.registry?.get?.(id)?.meta?.sessionFile;
+					const sid = sessionIdFromSessionFile(file);
+					if (sid && cache.set.has(sid)) return true;
+				} catch {}
+				return false;
 			};
 		})(),
 		// 计划缓存：`plan_update` 写它、快照投影读它，必须是同一实例（见 `conversationView`）。

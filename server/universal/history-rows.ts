@@ -18,6 +18,9 @@ export interface HistoryRowSource {
 	firstMessage: string;
 	messageCount: number;
 	displayName: string;
+	/** 跨引擎子代理（父是别的引擎的会话）：历史行也要带父子边，否则关闭后挂不回父行。 */
+	subagentParentId?: string;
+	subagentDepth?: number;
 }
 
 /** 一页历史行：`rows` 就是最终发出去的那一份（不是全量）。 */
@@ -45,6 +48,8 @@ export function historyRowsPage(
 		modified: c.updatedAt,
 		...(c.editedAt ? { editedAt: c.editedAt } : {}),
 		pinned: Boolean(c.pinned),
+		// 跨引擎子代理的历史行也要带父子边：否则 rowKind 交回历史行后左栏认不出它是谁家的孩子。
+		...(c.subagentParentId ? { subagentParentSessionId: c.subagentParentId, subagentDepth: c.subagentDepth ?? 1 } : {}),
 	}));
 	return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
 }

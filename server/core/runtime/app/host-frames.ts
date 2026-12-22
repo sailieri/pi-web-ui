@@ -108,7 +108,13 @@ export function applyPromptAutoTitle(conv: Conversation, text: string): void {
 
 /** 从磁盘转录恢复标题：属于打开时的元数据还原，不能算用户编辑（绝不传 `now` 推高 `lastEditedAt`）。 */
 export function restoreTranscriptTitle(conv: Conversation, transcriptTitle: string | undefined): boolean {
-	if (conv.meta.kind !== "user" || !conv.meta.sessionFile || conv.meta.title !== DEFAULT_CONV_TITLE) return false;
+	// child（persist 子代理）重开时也要恢复转录标题：原先只认 user，子代理重开就掉成「新对话」。
+	if (
+		(conv.meta.kind !== "user" && conv.meta.kind !== "child") ||
+		!conv.meta.sessionFile ||
+		conv.meta.title !== DEFAULT_CONV_TITLE
+	)
+		return false;
 	if (!transcriptTitle || transcriptTitle === DEFAULT_CONV_TITLE) return false;
 	conv.rename(transcriptTitle);
 	return true;

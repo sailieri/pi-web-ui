@@ -109,6 +109,16 @@ function applyQuiesceGate(session: DispatchSession, gate: QuiesceGate): void {
  * 那两支要扫会话目录 + 判跨客户端归属（宿主 `agent-service-daemon.ts` 的 `findSessionOwner()`
  * 才有这份账），内核这一层没有对应事实源，所以不编造提示文案。
  */
+/**
+ * 连接期「自动进入最近会话 / 复用它」也是用户打开过它：不记 prompted 的话，一换到别的对话，
+ * 退役判据（promptedSinceActive）判不保留 → 直接退役释放内存，切回来要从盘上重开。
+ */
+function noteLeadingOpened(runtime: ClientRuntime, conversationId: string): void {
+	try {
+		runtime.surface?.().conversations?.()?.markPrompted?.(conversationId);
+	} catch {}
+}
+
 async function openLeadingConversation(runtime: ClientRuntime, sessions: SessionRegistry): Promise<void> {
 	// 幂等：已经建过（重连 / 二次调用）就认它，不另开一条。
 	if (runtime.registry.activeConv() || runtime.isDisposed()) return;
@@ -122,11 +132,13 @@ async function openLeadingConversation(runtime: ClientRuntime, sessions: Session
 	if (opened) {
 		runtime.registry.activate(opened.id);
 		runtime.publisher.switchConversation(opened.id);
+		noteLeadingOpened(runtime, opened.id);
 		return;
 	}
 	const conv: Conversation = runtime.createConversation(recent ? { sessionFile: recent } : undefined);
 	try {
 		await sessions.ensure(conv);
+		noteLeadingOpened(runtime, conv.id);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		if (!runtime.isDisposed() && !runtime.options.transport.isClosed()) {

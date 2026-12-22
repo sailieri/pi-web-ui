@@ -85,6 +85,9 @@ export function sessionSummaryOf(
 		...(typeof entry.subagentChildCount === "number" && entry.subagentChildCount > 0
 			? { subagentChildCount: entry.subagentChildCount }
 			: {}),
+		...(Array.isArray(entry.subagentChildIds) && entry.subagentChildIds.length
+			? { subagentChildIds: entry.subagentChildIds }
+			: {}),
 		...(isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 	};
 }

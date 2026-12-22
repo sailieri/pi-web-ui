@@ -7,6 +7,7 @@ import type { SubagentSnapshot, SubagentSteerReceipt } from "../subagents.js";
 import type { SubagentSpawnSpec } from "../domains/subagents/host.js";
 import type { SubagentRegistry } from "../domains/subagents/registry.js";
 import type { ClientRuntime } from "./client-runtime.js";
+import { sessionIdFromSessionFile } from "../subagent-link.js";
 
 export interface ExternalSubagentBridge {
 	engineIds?: readonly string[];
@@ -128,11 +129,16 @@ export function createExternalSubagentSupport(input: {
 		if (!bridge || typeof bridge.spawn !== "function")
 			throw new Error("跨引擎子代理不可用：宿主没有接上 externalSubagents 桥");
 		const parentConv = runtime.registry.get(parentId);
+		// 子会话落盘的 `subagentParentId` 必须是稳定身份（父会话的 session uuid）：进程内序号 `c-N`
+		// 重启就重新编号、还会被别人复用，落盘后重启必成孤儿行（同 subagent-link.ts「身份口径」）。
+		const parentOpened = runtime.options.sessions?.get?.(parentId);
+		const durableParentId =
+			parentOpened?.sessionId ?? sessionIdFromSessionFile(parentConv?.meta.sessionFile) ?? parentId;
 		const titleLine = (spec.prompt.split("\n")[0] ?? "").trim().slice(0, 40) || spec.prompt.slice(0, 40);
 		const res = await bridge.spawn({
 			engine,
 			clientId: runtime.clientId,
-			parentId,
+			parentId: durableParentId,
 			cwd: spec.cwd ?? parentConv?.meta.cwd ?? runtime.cwd,
 			prompt: spec.prompt,
 			type: spec.type,

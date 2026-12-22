@@ -9,6 +9,7 @@ import {
 	SUBAGENT_UNLINK_CUSTOM_TYPE,
 	parseSubagentChildRecord,
 	parseSubagentLink,
+	sessionIdFromSessionFile,
 	type SubagentChildRecord,
 	type SubagentLink,
 } from "./subagent-link.js";
@@ -24,6 +25,8 @@ export interface SessionListInfo extends SessionInfo {
 	subagentDepth?: number;
 	/** 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。 */
 	subagentChildCount?: number;
+	/** 登记表的子会话 id（uuid）列表：侧栏拿它和血缘图求并集，丢文件的登记记录也算。 */
+	subagentChildIds?: string[];
 }
 
 const CHUNK_BYTES = 64 * 1024;
@@ -221,7 +224,12 @@ function toInfo(filePath: string, fileMtime: number, f: Fields): SessionListInfo
 				}
 			: {}),
 		...(Array.isArray(f.subagentChildren) && f.subagentChildren.length
-			? { subagentChildCount: f.subagentChildren.length }
+			? {
+					subagentChildCount: f.subagentChildren.length,
+					subagentChildIds: f.subagentChildren
+						.map((c) => c.childSessionId ?? (c.childSessionFile ? sessionIdFromSessionFile(c.childSessionFile) : undefined))
+						.filter((id): id is string => Boolean(id)),
+				}
 			: {}),
 		parentSessionPath: f.parentSessionPath,
 		created: new Date(f.headerTime || fileMtime),
