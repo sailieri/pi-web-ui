@@ -1,5 +1,5 @@
 import type { CSSProperties, Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
-import { FiEdit2 } from "react-icons/fi";
+import { FiEdit2, FiX } from "react-icons/fi";
 import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { nativeCliRowState } from "../../../native-cli";
@@ -34,9 +34,17 @@ export interface HistorySessionRowProps {
 		msg:
 			| { type: "switch_conversation"; id: string; engine?: EngineId }
 			| { type: "switch_session"; path: string; engine?: EngineId }
-			| { type: "delete_session"; path: string; engine?: EngineId },
+			| { type: "delete_session"; path: string; engine?: EngineId }
+			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean },
 	) => boolean;
-	delButton: (key: string, title: string, confirmTitle: string, onConfirm: () => void) => ReactNode;
+	delButton: (
+		key: string,
+		title: string,
+		confirmTitle: string,
+		onConfirm: () => void,
+		icon?: ReactNode,
+		requiresConfirmation?: boolean,
+	) => ReactNode;
 	renderInlineEntries: (entries: UiSlotEntry[] | undefined, cls: string) => ReactNode;
 	historyRowEntries: UiSlotEntry[];
 	/** 折叠 / 展开这条历史会话名下的子代理（与运行行共用同一份折叠状态）。 */
@@ -282,6 +290,20 @@ export function HistorySessionRow({
 					<FiEdit2 />
 				</button>
 			)}
+			{/* 其它引擎（通用席位）的会话载入内存后没有运行行通道：给一个「关闭」把内存里的会话放掉（不删盘）。 */}
+			{Boolean(s.loaded) &&
+				s.engine &&
+				s.engine !== "pi" &&
+				!(isStreaming || rowFacts.completionPending) &&
+				delButton(
+					`close:${s.path}`,
+					t("dismissConversation"),
+					t("dismissConversationConfirm"),
+					() => {
+						panelSend({ type: "dismiss_conversation", id: s.path });
+					},
+					<FiX />,
+				)}
 			{/* 删除只在「真的没人在跑」时给：`completionPending`（排队/收尾）也算在跑。 */}
 			{!(isStreaming || rowFacts.completionPending) &&
 				delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
