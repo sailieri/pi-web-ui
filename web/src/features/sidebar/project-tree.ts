@@ -582,11 +582,17 @@ export function buildProjectBlocks(
 		if (row.depth > 0 && previous?.kind === "conversation") previous.rows.push(row);
 		else drafts.push({ kind: "conversation", target: row.c, rows: [row] });
 	}
-	for (const session of idleSessions) drafts.push({ kind: "session", target: session });
-	return nestSubagentBlocks(
+	const sessionDrafts: ProjectBlockDraft[] = idleSessions.map((session) => ({ kind: "session", target: session }));
+	// 已载入内存的历史行（`loaded`，左栏「打开」标记）自动上浮到未载入历史行之上：
+	// 打开一条旧会话就是「切到它」，不能还按编辑时间埋在历史行中间。
+	const loadedDrafts = sessionDrafts.filter((b) => (b.target as SessionSummary).loaded === true);
+	const historyDrafts = sessionDrafts.filter((b) => (b.target as SessionSummary).loaded !== true);
+	const sortDrafts = (list: ProjectBlockDraft[]) =>
 		conversationOrder
-			.sort(orderScope, drafts, (block) => block.target, false)
-			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) })),
+			.sort(orderScope, list, (block) => block.target, false)
+			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) }));
+	return nestSubagentBlocks(
+		[...sortDrafts(drafts), ...sortDrafts(loadedDrafts), ...sortDrafts(historyDrafts)],
 		collapsedSubagents,
 	);
 }
