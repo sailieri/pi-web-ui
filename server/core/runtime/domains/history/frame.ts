@@ -20,6 +20,8 @@ export interface SessionsFrameInput {
 	hasMore?: boolean;
 	/** 钉子查询（按会话归属的 cwd + 转录路径）：给了才写 `pinned`，不给就不编造。 */
 	isPinned?(cwd: string, sessionFile: string): boolean;
+	/** 内存中已打开（载入）的会话：带 `loaded: true`，左栏显示「打开」标记。 */
+	isLoaded?(cwd: string, sessionFile: string): boolean;
 }
 
 export interface RefreshSessionsInput {
@@ -36,6 +38,8 @@ export interface RefreshSessionsInput {
 	scanOverscan?: number;
 	/** 钉子查询（`client-state` 按会话归属 cwd 记账）；缺省 = 帧里不带 `pinned`。 */
 	isPinned?(cwd: string, sessionFile: string): boolean;
+	/** 内存中已打开（载入）的会话：帧里带 `loaded: true`。 */
+	isLoaded?(cwd: string, sessionFile: string): boolean;
 	/**
 	 * 出帧前最后一次裁决（缺省 = 总是发）：同一项目并发扫盘时，新扫描已经把答案发出去，
 	 * 旧扫描后到的帧就不能再覆盖（否则行集合/标题/条数会跟着后到的早晚抖）。
@@ -65,6 +69,7 @@ export interface RefreshSessionsResult {
 export function sessionSummaryOf(
 	entry: HistoryEntry,
 	isPinned?: (cwd: string, sessionFile: string) => boolean,
+	isLoaded?: (cwd: string, sessionFile: string) => boolean,
 ): SessionSummary {
 	return {
 		path: entry.sessionFile,
@@ -86,13 +91,14 @@ export function sessionSummaryOf(
 			? { subagentChildCount: entry.subagentChildCount }
 			: {}),
 		...(isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
+		...(isLoaded?.(entry.cwd, entry.sessionFile) ? { loaded: true } : {}),
 	};
 }
 
 export function buildSessionsFrame(input: SessionsFrameInput): ServerMessage {
 	return {
 		type: "sessions",
-		sessions: input.entries.map((entry) => sessionSummaryOf(entry, input.isPinned)),
+		sessions: input.entries.map((entry) => sessionSummaryOf(entry, input.isPinned, input.isLoaded)),
 		cwd: input.cwd,
 		...(input.hasMore ? { hasMore: true } : {}),
 	};
@@ -119,6 +125,7 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 				entries: scanned.entries,
 				hasMore,
 				...(input.isPinned ? { isPinned: input.isPinned } : {}),
+				...(input.isLoaded ? { isLoaded: input.isLoaded } : {}),
 			}),
 		);
 	}

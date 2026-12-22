@@ -195,6 +195,9 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		followActiveProject: () => surface.followActiveProject(),
 		requestSnapshot: () => runtime.publisher.request(),
 		pushConversations: () => runtime.pushConversations(),
+		pushSessions: () => {
+			void runtime.optionalFrames()?.refreshSessions();
+		},
 		vacateActive,
 		// 老 `switchConversation` 开头的 `displaceActive()`。
 		displacePrevious,

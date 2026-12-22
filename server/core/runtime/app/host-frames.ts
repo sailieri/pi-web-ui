@@ -10,6 +10,7 @@ import type { ServerMessage, SessionSummary } from "../../../../shared/protocol.
 import type { NativeCliPort } from "../contracts/native-cli.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
+import { normalizePathKey } from "../projects-schema.js";
 import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
 
 /** Build the `ClientFrames` push surface for a connected `ClientRuntime`. */
@@ -32,6 +33,13 @@ export function buildClientFrames(opts: {
 		const { root, matchCwd } = runtime.historyScanFor(targetCwd);
 		if (!root) return;
 		const pinned = { isPinned: (owner: string, file: string) => stateStore.isSessionPinned(owner, file) };
+		// 内存中已打开的会话（本进程真的持有会话句柄）：历史行带 `loaded` → 左栏前缀显示「打开」标记。
+		const loadedFiles = new Set<string>();
+		for (const conv of runtime.registry.list()) {
+			const file = conv.meta.sessionFile;
+			if (file && runtime.sessions?.get(conv.id)) loadedFiles.add(normalizePathKey(file));
+		}
+		const isLoaded = (_owner: string, file: string) => loadedFiles.has(normalizePathKey(file));
 		// 条数是前端 `list_sessions.limit` 按项目设的（`setSessionListLimit`）：帧出口只按它截断，`hasMore` 跟着算。
 		const limit = sessionListLimitOf(runtime.sessionLimits, targetCwd);
 		// 同一项目可能同时有两轮扫盘（回合收尾的补推 + 用户展开触发的 list_sessions）：
@@ -48,6 +56,7 @@ export function buildClientFrames(opts: {
 			scanOverscan: 4,
 			isCurrent: () => runtime.shouldDeliverSessionFrame(targetCwd, generation),
 			...pinned,
+			isLoaded,
 		});
 		const scanState = runtime.historyState();
 		for (const [file, state] of result.states) scanState.set(file, state);

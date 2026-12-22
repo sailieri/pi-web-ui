@@ -148,6 +148,7 @@ export function HistorySessionRow({
 			}
 			data-session-key={sessionKey}
 			data-row-kind="history"
+			data-loaded={s.loaded ? "true" : undefined}
 			onMouseLeave={() => setConfirmDel((k) => (k === `sess:${s.path}` ? null : k))}
 			onContextMenu={(e) => openSessionMenu(e, { id: s.path, kind: "history", label: rawTitle, pinned: s.pinned })}
 		>

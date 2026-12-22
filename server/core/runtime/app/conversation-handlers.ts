@@ -29,6 +29,8 @@ export interface ConversationDispatchOptions {
 	requestSnapshot(): void;
 	/** `conversations` 帧（老 `emitConversations`）：换活动对话、移出一行之后要推。 */
 	pushConversations?(): void;
+	/** 历史列表重扫：加载标记（`loaded`）跟着切对话/退役变化，切完推一帧。 */
+	pushSessions?(): void;
 	/**
 	 * 移出当前对话前先腾位（老 `vacateActive`）：返回活动指针是否已经离开 `id`。
 	 * 缺失 = 腾不了（保持老接口形状，没接端口时宁可不动）。
@@ -167,6 +169,8 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 			options.followActiveProject?.();
 			// 老顺序：`emitConversations()` 先（列表的 activeId 跟着走）再 `flushSnapshot()`。
 			options.pushConversations?.();
+			// 腾位可能退役了旧对话（释放会话句柄）：重扫历史行，更新左栏「打开」标记。
+			options.pushSessions?.();
 			options.requestSnapshot();
 		},
 

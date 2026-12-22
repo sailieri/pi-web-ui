@@ -205,6 +205,8 @@ function historyRowsFor(host: SessionListHost, targetCwd: string, allList: Unive
 				firstMessage: firstMsg,
 				messageCount: c.messages.length,
 				displayName: resolveUniversalSessionDisplayName(host, c, firstMsg),
+				// 懒加载后内存表里只会有打开过的会话：在内存 → 左栏显示「打开」标记。
+				loaded: host.conversations().has(c.id),
 			};
 		});
 	return historyRowsPage(sources, targetCwd, setUniversalSessionListLimit(host, targetCwd));

@@ -2192,6 +2192,19 @@ svg.status-spinner-right {
 	background: transparent;
 	font-weight: 600;
 }
+/* 已载入内存（打开过）的历史行：前缀改成「打开」蓝标（懒加载后内存里有它就是打开过）。 */
+.lp-row[data-row-kind="history"][data-loaded="true"] .conv-title-row::before {
+	content: "打开";
+	flex-shrink: 0;
+	font-size: var(--fs-10);
+	line-height: 14px;
+	padding: 0 4px;
+	border-radius: 3px;
+	border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+	font-weight: 600;
+}
 .lp-row[data-row-kind="conversation"]:not(:has(.elsewhere-item)) .conv-title-row::before {
 	content: "打开";
 	flex-shrink: 0;

@@ -28,6 +28,8 @@ export interface SessionSummary {
 	subagentDepth?: number;
 	/** 父会话自己的子代理登记数（`keel/subagent-child`）。 */
 	subagentChildCount?: number;
+	/** 会话当前已载入内存（打开过/按需读盘回来过）：左栏前缀显示「打开」而不是「历史」。 */
+	loaded?: boolean;
 }
 
 export interface MessageAnchor {

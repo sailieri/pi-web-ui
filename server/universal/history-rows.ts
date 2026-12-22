@@ -18,6 +18,8 @@ export interface HistoryRowSource {
 	firstMessage: string;
 	messageCount: number;
 	displayName: string;
+	/** 这条会话已载入内存（打开过）：左栏前缀显示「打开」标记。 */
+	loaded?: boolean;
 }
 
 /** 一页历史行：`rows` 就是最终发出去的那一份（不是全量）。 */
@@ -45,6 +47,7 @@ export function historyRowsPage(
 		modified: c.updatedAt,
 		...(c.editedAt ? { editedAt: c.editedAt } : {}),
 		pinned: Boolean(c.pinned),
+		...(c.loaded ? { loaded: true } : {}),
 	}));
 	return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
 }
