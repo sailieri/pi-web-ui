@@ -290,25 +290,35 @@ export function HistorySessionRow({
 					<FiEdit2 />
 				</button>
 			)}
-			{/* 其它引擎（通用席位）的会话载入内存时，最右按钮是「关闭」（放掉内存不删盘），关掉后变回删除。 */}
+			{/* 会话载入内存时，最右按钮是「关闭」（放掉内存不删盘），关掉后变回删除。
+			 * pi 历史行的 path 是转录文件、对话 id 是文件名里的 uuid；其它引擎 path 就是 dialogue id。 */}
 			{!(isStreaming || rowFacts.completionPending) &&
-				(Boolean(s.loaded) && s.engine && s.engine !== "pi"
-					? delButton(
-							`close:${s.path}`,
-							t("dismissConversation"),
-							t("dismissConversationConfirm"),
-							() => {
-								panelSend({ type: "dismiss_conversation", id: s.path });
-							},
-							<FiX />,
-						)
-					: delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
-							panelSend({
-								type: "delete_session",
-								path: s.path,
-								...(s.engine ? { engine: s.engine } : {}),
+				(() => {
+					const piUuid =
+						s.engine === "pi"
+							? String(s.path)
+									.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i)?.[1]
+									?.toLowerCase()
+							: undefined;
+					const dismissId = s.engine === "pi" ? (s.sessionId ?? piUuid) : s.path;
+					return Boolean(s.loaded) && Boolean(dismissId)
+						? delButton(
+								`close:${s.path}`,
+								t("dismissConversation"),
+								t("dismissConversationConfirm"),
+								() => {
+									panelSend({ type: "dismiss_conversation", id: dismissId as string });
+								},
+								<FiX />,
+							)
+						: delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
+								panelSend({
+									type: "delete_session",
+									path: s.path,
+									...(s.engine ? { engine: s.engine } : {}),
+								});
 							});
-						}))}
+				})()}
 			{renderInlineEntries(historyRowEntries, "lp-slot-sessions")}
 		</div>
 	);
