@@ -1,6 +1,6 @@
 /**
- * 通用引擎会话懒加载：项目启动 / 切换时只把「要落座的那一条」载入内存，
- * 不再把该项目全部会话 JSON 都塞进 conversations 表（与 pi 引擎点开才读转录同口径）。
+ * 通用引擎会话懒加载：项目启动 / 切换时不预载盘上任何旧会话，先开一条空白对话，
+ * 旧会话等点开才从盘上读回（与 pi 引擎点开才读转录同口径）。
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ function conv(id: string, extra: Partial<UniversalConversation> = {}): Universal
 }
 
 describe("universal 会话懒加载", () => {
-	it("bootstrap 只载入落座的那一条，不把项目全部会话塞进内存", async () => {
+	it("bootstrap 不预载任何旧会话，只开空白对话", async () => {
 		const dataDir = makeTempDir();
 		const store = new UniversalSessionStore(dataDir, "dsh");
 		for (const c of [
@@ -69,12 +69,12 @@ describe("universal 会话懒加载", () => {
 			stateStore: undefined,
 		} as unknown as UniversalSessionCompositionHost;
 		bootstrapUniversalSession({ engine: "dsh", cwd: "/repo/app" } as never, host as never);
-		expect(activated).toBe("uconv-new");
-		expect([...conversations.keys()]).toEqual(["uconv-new"]);
+		expect(activated).toBe("empty");
+		expect([...conversations.keys()]).toEqual(["empty"]);
 		expect(drivers.size).toBe(1);
 	});
 
-	it("切项目只载入落座的一条，不把该项目全部会话载入内存", async () => {
+	it("切项目不预载旧会话，盘上有会话也只开空白对话", async () => {
 		const dataDir = makeTempDir();
 		const store = new UniversalSessionStore(dataDir, "dsh");
 		await store.saveConversation("/repo/other", conv("uconv-a", { cwd: "/repo/other", updatedAt: 4000 }));
@@ -125,12 +125,12 @@ describe("universal 会话懒加载", () => {
 			emitConversations: () => {},
 		} as unknown as WorkspaceOpsHost;
 		await setUniversalCwd(host, "/repo/other");
-		expect(active).toBe("uconv-a");
-		expect([...conversations.keys()].filter((k) => k.startsWith("uconv-"))).toEqual(["uconv-a"]);
+		expect(active).toBe("empty");
+		expect([...conversations.keys()].filter((k) => k === "uconv-a" || k === "uconv-b")).toEqual([]);
 	});
 });
 describe("UniversalSession 懒加载集成", () => {
-	it("启动只载入最近一条；点开历史会话才从盘上读回", async () => {
+	it("启动不预载旧会话；点开历史会话才从盘上读回", async () => {
 		const { UniversalSession } = await import("./universal-session.js");
 		const { MockAgentDriver } = await import("./drivers/mock-driver.js");
 		const dataDir = makeTempDir();
@@ -153,15 +153,14 @@ describe("UniversalSession 懒加载集成", () => {
 			activeConversationId(): string;
 			switchConversation(id: string): Promise<void>;
 		};
-		expect(held.heldConversations().map((c) => c.id)).toEqual(["uconv-new"]);
+		const initialIds = held.heldConversations().map((c) => c.id);
+		expect(initialIds.filter((id) => id === "uconv-new" || id === "uconv-old")).toEqual([]);
+		expect(initialIds).toHaveLength(1);
 		await held.switchConversation("uconv-old");
 		expect(held.activeConversationId()).toBe("uconv-old");
-		expect(
-			held
-				.heldConversations()
-				.map((c) => c.id)
-				.sort(),
-		).toEqual(["uconv-new", "uconv-old"]);
+		const afterIds = held.heldConversations().map((c) => c.id);
+		expect(afterIds).toContain("uconv-old");
+		expect(afterIds).not.toContain("uconv-new");
 		session.dispose();
 	});
 });

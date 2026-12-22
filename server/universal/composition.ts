@@ -617,17 +617,10 @@ export function composeUniversalSession(
  * 服务装好之后的初始化：恢复/新建对话、记住工作区、探测引擎可用性。
  */
 export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: UniversalSessionCompositionHost): void {
-	// 懒加载：只用 `findLatestConversation` 找开局要落座的那一条（不全量解析/不把项目里所有会话塞进内存）；
-	// 其余用到时由 `resolveConversationAcrossProjects` / `switchUniversalConversation` 按需从 store 读回来
-	// （与 pi 引擎「点开才读转录」同口径）。
-	// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
-	// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
-	// 「另一处」行里能看到被占的那条，需要时再接手。
-	const free = host.store.findLatestConversation(
-		host.cwd,
-		(conv) => !conv.isSubagent && !opts.isHeldElsewhere?.(conv.id),
-	);
-	const initialConv = free ?? host.createEmptyConversation("新对话");
+	// 彻底懒加载：启动不预载盘上任何旧会话（最新那条也不落座），先开一条空白对话；
+	// 旧会话等用户点开才由 `resolveConversationAcrossProjects` / `switchUniversalConversation`
+	// 按需从 store 读回来（与 pi 引擎「点开才读转录」同口径）。
+	const initialConv = host.createEmptyConversation("新对话");
 	host.conversationDrivers.set(initialConv.id, host.driver);
 	host.activateConversation(initialConv);
 

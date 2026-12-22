@@ -68,10 +68,12 @@ export function sessionConversations(host: SessionListHost, targetCwd: string): 
 	return Array.from(convMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function emitUniversalConversations(host: SessionListHost): UniversalConversation[] {
-	const allList = sessionConversations(host, host.cwd());
-	// 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，
-	// 也要带进会话帧（summary 的 cwd 用本席位 cwd → 归到父行所在项目），否则左栏整条消失。
+/**
+ * 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，也要带进当前项目的
+ * 会话投影（summary/历史行的 cwd 用本席位 cwd → 归到父行所在项目），否则左栏整条消失。
+ * 历史行（`sessions` 帧）和会话帧共用这一份，避免只在会话帧露面、被迫钉成打开行。
+ */
+function appendCrossProjectSubagentExtras(host: SessionListHost, allList: UniversalConversation[]): void {
 	try {
 		const have = new Set(allList.map((c) => c.id));
 		for (const extra of host.listSubagentConversationsAcrossProjects?.() ?? []) {
@@ -83,6 +85,11 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 			have.add(extra.id);
 		}
 	} catch {}
+}
+
+export function emitUniversalConversations(host: SessionListHost): UniversalConversation[] {
+	const allList = sessionConversations(host, host.cwd());
+	appendCrossProjectSubagentExtras(host, allList);
 	const listed = allList.filter((c) => {
 		const isStreaming = host.isStreaming(c);
 		if (isStreaming || c.pinned || c.isSubagent || c.isEphemeral) return true;
@@ -152,7 +159,9 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 export function refreshUniversalSessions(host: SessionListHost): void {
 	// 顺序不能反：先算出「这一帧真正会发出去的历史行」并记账，再出 `conversations` 帧。
 	// 反过来就会出现「裁决为 history，但历史行没发」—— 超出当前页的对话两行都不画。
-	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
+	const allList = sessionConversations(host, host.cwd());
+	appendCrossProjectSubagentExtras(host, allList);
+	const frame = historyRowsFor(host, host.cwd(), allList);
 	host.sentHistory().note(normalizePathKey(host.cwd()), frame.rows);
 	emitUniversalConversations(host);
 	sendSessionList(host, host.cwd(), frame);

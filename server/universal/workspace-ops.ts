@@ -78,15 +78,12 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 		}
 		host.getDriver().setCwd(path);
 
-		// 懒加载：切项目只按需读回落座的那条（`findLatestConversation` 不全量解析/不把全部会话塞进内存）。
-		let free = host.store.findLatestConversation(path, (conv) => !conv.isSubagent && !host.isHeldElsewhere?.(conv.id));
-		if (!free && !host.store.hasConversations(path)) {
-			// 盘上还没有这个项目的会话：沿用内存里已有的同项目对话（新建未落盘的那类）。
-			const inMemForCwd = Array.from(host.conversations.values()).filter(
-				(c) => normalizePathKey(c.cwd ?? path) === normalizePathKey(path),
-			);
-			free = pickInitialUniversalConversation(inMemForCwd, host.isHeldElsewhere) ?? null;
-		}
+		// 彻底懒加载：切项目不预载盘上任何旧会话。优先复用内存里已有的同项目对话（本次会话里已打开过的），
+		// 没有就开一条空白新对话——盘上的会话等用户点开才读。
+		const inMemForCwd = Array.from(host.conversations.values()).filter(
+			(c) => normalizePathKey(c.cwd ?? path) === normalizePathKey(path),
+		);
+		const free = pickInitialUniversalConversation(inMemForCwd, host.isHeldElsewhere) ?? null;
 		if (free) {
 			if (!free.cwd) free.cwd = path;
 			host.activateConversation(host.conversations.get(free.id) ?? free);
