@@ -1131,7 +1131,6 @@
 		"compactionKeptHint": "O histórico anterior foi reunido neste resumo; apenas as mensagens recentes permanecem no contexto",
 		"compactionPreviewTurns": "Compaction Preview Turns",
 		"compactionPreviewTurnsDesc": "Read-only preview of recent turns below compaction cards; 0 disables it without changing context",
-		"compactionPreviewTitle": "Last {count} turns before compaction (read-only, not in context)",
 		"viewCompactedHistory": "Ver histórico recolhido",
 		"hideCompactedHistory": "Ocultar histórico recolhido",
 		"compactedHistoryLoading": "Extraindo as mensagens do histórico recolhido…",

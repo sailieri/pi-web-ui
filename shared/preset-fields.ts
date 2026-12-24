@@ -576,8 +576,8 @@ export const PRESET_FIELD_META = {
 	compactionPreviewTurns: {
 		labelZh: "压缩后预览轮数",
 		labelEn: "Compaction Preview Turns",
-		hintZh: "压缩卡片下额外只读显示最近若干轮；0 关闭，不影响真实上下文",
-		hintEn: "Read-only preview of recent turns below compaction cards; 0 disables it without changing context",
+		hintZh: "压缩卡片下额外显示最近若干轮；0 关闭",
+		hintEn: "Show recent turns below compaction cards; 0 disables it",
 	},
 	reversePagination: {
 		labelZh: "向上分页加载",

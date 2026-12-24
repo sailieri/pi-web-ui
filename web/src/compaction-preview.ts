@@ -40,21 +40,13 @@ export function insertCompactionPreviewMessages(
 	visibleMessages: readonly UiMessage[],
 	previewMessages: readonly UiMessage[],
 	compactionId: string,
-	turns: number,
 ): readonly UiMessage[] {
 	if (previewMessages.length === 0) return visibleMessages;
 	const compactionIndex = visibleMessages.findIndex((message) => message.id === compactionId);
 	if (compactionIndex < 0) return visibleMessages;
 
-	const label: UiMessage = {
-		id: `compaction-preview-label-${compactionId}`,
-		role: "compactionPreviewLabel",
-		content: [],
-		details: { turns: normalizeCompactionPreviewTurns(turns) },
-	};
 	return [
 		...visibleMessages.slice(0, compactionIndex + 1),
-		label,
 		...previewMessages,
 		...visibleMessages.slice(compactionIndex + 1),
 	];

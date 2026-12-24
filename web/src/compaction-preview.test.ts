@@ -55,17 +55,15 @@ describe("selectCompactionPreviewMessages", () => {
 });
 
 describe("insertCompactionPreviewMessages", () => {
-	it("inserts a label and preview directly below the compaction card", () => {
+	it("inserts preview directly below the compaction card without a label", () => {
 		const visible = [message("old", "user"), message("cs", "compactionSummary"), message("current", "user")];
 		const preview = [message("u1", "user"), message("a1", "assistant")];
-		const result = insertCompactionPreviewMessages(visible, preview, "cs", 2);
-		expect(result.map((m) => m.id)).toEqual(["old", "cs", "compaction-preview-label-cs", "u1", "a1", "current"]);
-		expect(result[2].role).toBe("compactionPreviewLabel");
-		expect(result[2].details).toEqual({ turns: 2 });
+		const result = insertCompactionPreviewMessages(visible, preview, "cs");
+		expect(result.map((m) => m.id)).toEqual(["old", "cs", "u1", "a1", "current"]);
 	});
 
 	it("does not detach preview when the compaction card is outside the visible window", () => {
 		const visible = [message("current", "user")];
-		expect(insertCompactionPreviewMessages(visible, [message("u1", "user")], "cs", 1)).toBe(visible);
+		expect(insertCompactionPreviewMessages(visible, [message("u1", "user")], "cs")).toBe(visible);
 	});
 });

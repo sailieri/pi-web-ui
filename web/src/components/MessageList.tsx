@@ -254,6 +254,10 @@ export const MessageList = memo(function MessageList({
 		return selectCompactionPreviewMessages(compactedHistory.messages, previewTurns, realMessageIds);
 	}, [lastCompaction, previewTurns, compactedHistory, messages]);
 	const previewMessageIds = useMemo(() => new Set(previewMessages.map((message) => message.id)), [previewMessages]);
+	const questionNavMessages = useMemo(() => {
+		if (!lastCompaction || previewMessages.length === 0) return messages;
+		return insertCompactionPreviewMessages(messages, previewMessages, lastCompaction.id);
+	}, [messages, previewMessages, lastCompaction]);
 	const toolResults = useMemo(() => {
 		const m = new Map<string, UiMessage>();
 		for (const msg of [...state.messages, ...previewMessages]) {
@@ -342,8 +346,8 @@ export const MessageList = memo(function MessageList({
 
 	const displayMessages = useMemo(() => {
 		if (!lastCompaction || previewMessages.length === 0) return visibleMessages;
-		return insertCompactionPreviewMessages(visibleMessages, previewMessages, lastCompaction.id, previewTurns);
-	}, [visibleMessages, previewMessages, lastCompaction, previewTurns]);
+		return insertCompactionPreviewMessages(visibleMessages, previewMessages, lastCompaction.id);
+	}, [visibleMessages, previewMessages, lastCompaction]);
 
 	const clusteredItems = useMemo(() => {
 		const items = clusterMessages(displayMessages, clusterOptions);
@@ -421,7 +425,7 @@ export const MessageList = memo(function MessageList({
 	}, []);
 
 	const { questions, qnIndex, activeIdx, jumpTo } = useQuestionNav({
-		messages: state.messages,
+		messages: questionNavMessages,
 		visibleCount,
 		setVisibleCount,
 		isPagingActive,

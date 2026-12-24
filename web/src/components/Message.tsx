@@ -198,10 +198,6 @@ export const Message = memo(function Message({
 
 	if (message.role === "toolResult") return null;
 	if (message.role === "system") return null;
-	if (message.role === "compactionPreviewLabel") {
-		const turns = Number((message.details as { turns?: unknown } | undefined)?.turns) || 0;
-		return <div className="compaction-preview-title">{t("compactionPreviewTitle", { count: turns })}</div>;
-	}
 	if (message.role === "compactionSummary") {
 		return (
 			<CompactionCard
