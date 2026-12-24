@@ -413,7 +413,9 @@ const DecisionQuestionSchema = Type.Object({
 	type: Type.Union([Type.Literal("noul"), Type.Literal("choice"), Type.Literal("score")]),
 	prompt: Type.String(),
 	options: Type.Optional(Type.Array(Type.String())),
-	range: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
+	// 不用 Type.Tuple：它生成 draft-4 的数组式 items（`items: [{…},{…}]`），
+	// 部分 OpenAI 兼容服务商直接 400 Invalid Argument；用定长数字数组代替。
+	range: Type.Optional(Type.Array(Type.Number(), { minItems: 2, maxItems: 2 })),
 });
 
 const DecideParamsSchema = Type.Object({

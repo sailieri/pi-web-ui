@@ -115,4 +115,13 @@ describe("decision-service", () => {
 		);
 		expect((toolRes.details as any).results).toHaveLength(2);
 	});
+	it("decide 工具 schema 的 range 是定长数字数组，不生成 draft-4 元组 items 数组", () => {
+		const schema = makeDecideTool({} as any).parameters as any;
+		const text = JSON.stringify(schema);
+		expect(text).not.toContain('"items":[{"type":"number"}');
+		const single = schema.properties.questions.patternProperties["^.*$"].properties.range;
+		expect(single).toMatchObject({ type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 });
+		const batch = schema.properties.items.items.properties.questions.patternProperties["^.*$"].properties.range;
+		expect(batch).toMatchObject({ type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 });
+	});
 });
