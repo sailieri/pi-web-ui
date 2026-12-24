@@ -4775,6 +4775,13 @@ div.chead[role="button"]:focus-visible,
 	font-size: var(--fs-12);
 }
 
+.compaction-preview-title {
+	color: var(--text-dim);
+	font-size: var(--fs-12);
+	margin: 8px 0 4px;
+	padding: 0 2px;
+}
+
 .compacted-history-action {
 	margin-top: 8px;
 }
