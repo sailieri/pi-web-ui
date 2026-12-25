@@ -5,7 +5,13 @@
  * `conversations` + `sessions` 并行发出，前端不消费，只用于新旧投影比对（`session-frame-shadow.test.ts`）。
  */
 import type { ElsewhereRunning, EngineId, ServerMessage } from "../shared/protocol.js";
-import type { SessionActivity, SessionKey, SessionLineage, SessionRow } from "../shared/session.js";
+import {
+	sessionKeyId,
+	type SessionActivity,
+	type SessionKey,
+	type SessionLineage,
+	type SessionRow,
+} from "../shared/session.js";
 import { normalizePathKey } from "./client-state.js";
 import type { LineageIndex } from "./lineage.js";
 import type { ResidencyRegistry } from "./residency.js";
@@ -51,8 +57,26 @@ function lineageOf(lineage: LineageIndex | undefined, key: SessionKey): SessionL
 
 export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 	const records = input.index.list(input.project);
-	const limited = input.limit !== undefined && input.limit >= 0 ? records.slice(0, input.limit) : records;
+	if (input.limit === 0) return [];
 	const lineageIndex = input.lineage ?? input.index.lineage();
+	const roots = input.limit !== undefined && input.limit >= 0 ? records.slice(0, input.limit) : records;
+	// 分页只截顶层会话；子代理不参与分页配额，必须整族带上。
+	// 跨引擎冷启动时子帧可能先到、父帧还在后面，所以不能只扩「已入帧父行」的子代，
+	// 否则子代理会被 limit 切掉，等父行到了也再也凑不齐。
+	const visibleKeys = new Set(roots.map((record) => sessionKeyId(record.key)));
+	for (const record of records) {
+		if (record.parent) visibleKeys.add(sessionKeyId(record.key));
+	}
+	const queue = records.filter((record) => visibleKeys.has(sessionKeyId(record.key))).map((record) => record.key);
+	for (let i = 0; i < queue.length; i++) {
+		for (const child of lineageIndex.childrenOf(queue[i])) {
+			const id = sessionKeyId(child);
+			if (visibleKeys.has(id)) continue;
+			visibleKeys.add(id);
+			queue.push(child);
+		}
+	}
+	const limited = records.filter((record) => visibleKeys.has(sessionKeyId(record.key)));
 	const rows: SessionRow[] = limited.map((record) => {
 		const activity = input.activity?.(record.key) ?? {};
 		const lineage = lineageOf(lineageIndex, record.key);

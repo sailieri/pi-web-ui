@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UniversalSessionStore } from "./session-store.js";
+import { normalizePathKey } from "../client-state.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 const tempDirs: string[] = [];
@@ -33,7 +34,7 @@ function conv(id: string, overrides: Partial<UniversalConversation> = {}): Unive
 
 /** 把会话直接写进某个 cwd 桶（绕过 saveConversation，用来模拟外部改动）。 */
 function bucketDirOf(dir: string, cwd: string, engine = "claude"): string {
-	const hash = createHash("sha256").update(cwd).digest("hex").slice(0, 16);
+	const hash = createHash("sha256").update(normalizePathKey(cwd)).digest("hex").slice(0, 16);
 	return join(dir, "universal-sessions", engine, hash);
 }
 
@@ -143,11 +144,37 @@ describe("UniversalSessionStore 读盘单入口（mtime 缓存）", () => {
 		expect(subs.map((s) => s.id)).toEqual(["subconv-1"]);
 	});
 
+	it("跨项目子代理只缓存元数据，并按 id 去重保留最新版", () => {
+		const dir = makeTempDir();
+		const store = new UniversalSessionStore(dir, "codex");
+		const write = (cwd: string, id: string, updatedAt: number, over: Partial<UniversalConversation> = {}) => {
+			const bucket = bucketDirOf(dir, cwd, "codex");
+			mkdirSync(bucket, { recursive: true });
+			writeFileSync(join(bucket, `${id}.json`), JSON.stringify(conv(id, { cwd, updatedAt, ...over })));
+		};
+		write("/repo/a", "uconv-normal", 300);
+		write("/repo/a", "subconv-agent-123", 100, { isSubagent: true, subagentParentId: "c-1" });
+		write("/repo/b", "subconv-agent-123", 200, { isSubagent: true, subagentParentId: "c-1" });
+
+		const subs = store.listSubagentConversationsAcrossProjects();
+		expect(subs).toHaveLength(1);
+		expect(subs[0].cwd).toBe("/repo/b");
+		expect(subs[0].messageCount).toBe(1);
+		expect(subs[0].firstMessage).toBe("你好");
+		expect(subs[0].messages).toEqual([]);
+		const internals = store as unknown as {
+			fileCache: Map<string, unknown>;
+			metadataCache: Map<string, unknown>;
+		};
+		expect(internals.fileCache.size).toBe(0);
+		expect(internals.metadataCache.size).toBe(2);
+	});
+
 	it("遗留目录里的会话一次性导入，导入后列表可见", async () => {
 		const dir = makeTempDir();
 		const store = new UniversalSessionStore(dir, "claude");
 		// 老布局：<dataDir>/universal-sessions/<hash>/<id>.json（没有 engine 子目录）。
-		const hash = createHash("sha256").update("/repo/app").digest("hex").slice(0, 16);
+		const hash = createHash("sha256").update(normalizePathKey("/repo/app")).digest("hex").slice(0, 16);
 		const legacyDir = join(dir, "universal-sessions", hash);
 		mkdirSync(legacyDir, { recursive: true });
 		writeFileSync(join(legacyDir, "uconv-legacy.json"), JSON.stringify(conv("uconv-legacy", { engine: undefined })));
